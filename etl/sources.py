@@ -7,6 +7,7 @@ data/raw/, so re-running the pull does not hit the source again unless
 from __future__ import annotations
 
 import io
+import re
 import time
 from typing import Callable
 
@@ -47,30 +48,51 @@ def cached(name: str, fetch: Callable[[], pd.DataFrame], refresh: bool = False) 
 # --------------------------------------------------------------------------- #
 # Lahman database (seasons 1871 onward): batting, pitching, fielding,
 # positions, teams, awards, All-Star games, salaries, Hall of Fame.
+#
+# SABR publishes the official release (https://sabr.org/lahman-database/) as a
+# Box download, which needs a browser click-through, and the old
+# chadwickbureau/baseballdatabank CSVs are gone (404). The Lahman R package
+# (https://github.com/cdalzell/Lahman) ships the same SABR release as .RData
+# files on GitHub, so we read those with pyreadr. Version 14.0 = 1871-2025.
 # --------------------------------------------------------------------------- #
-LAHMAN_BASE = "https://raw.githubusercontent.com/chadwickbureau/baseballdatabank/master"
+LAHMAN_BASE = "https://raw.githubusercontent.com/cdalzell/Lahman/master/data"
 LAHMAN_TABLES = {
-    "people": "core/People.csv",
-    "batting": "core/Batting.csv",
-    "pitching": "core/Pitching.csv",
-    "fielding": "core/Fielding.csv",
-    "appearances": "core/Appearances.csv",
-    "teams": "core/Teams.csv",
-    "teams_franchises": "core/TeamsFranchises.csv",
-    "batting_post": "core/BattingPost.csv",
-    "pitching_post": "core/PitchingPost.csv",
-    "all_star_full": "core/AllstarFull.csv",
-    "awards_players": "contrib/AwardsPlayers.csv",
-    "awards_share_players": "contrib/AwardsSharePlayers.csv",
-    "hall_of_fame": "contrib/HallOfFame.csv",
-    "salaries": "contrib/Salaries.csv",
+    "people": "People",
+    "batting": "Batting",
+    "pitching": "Pitching",
+    "fielding": "Fielding",
+    "appearances": "Appearances",
+    "teams": "Teams",
+    "teams_franchises": "TeamsFranchises",
+    "batting_post": "BattingPost",
+    "pitching_post": "PitchingPost",
+    "all_star_full": "AllstarFull",
+    "awards_players": "AwardsPlayers",
+    "awards_share_players": "AwardsSharePlayers",
+    "hall_of_fame": "HallOfFame",
+    "salaries": "Salaries",
 }
 
 
 def lahman(table: str, refresh: bool = False) -> pd.DataFrame:
     def fetch() -> pd.DataFrame:
-        resp = _get(f"{LAHMAN_BASE}/{LAHMAN_TABLES[table]}")
-        return pd.read_csv(io.BytesIO(resp.content), encoding="latin-1", low_memory=False)
+        import tempfile
+
+        import pyreadr
+
+        resp = _get(f"{LAHMAN_BASE}/{LAHMAN_TABLES[table]}.RData")
+        with tempfile.NamedTemporaryFile(suffix=".RData") as tmp:
+            tmp.write(resp.content)
+            tmp.flush()
+            result = pyreadr.read_r(tmp.name)
+        df = next(iter(result.values()))
+        # R prefixes names that start with a digit with "X" (2B -> X2B); undo that
+        # so columns match the SABR CSVs.
+        df = df.rename(columns=lambda c: c[1:] if re.fullmatch(r"X\d\w*", c) else c)
+        # R factors arrive as pandas categories; store them as plain text.
+        for col in df.columns[df.dtypes == "category"]:
+            df[col] = df[col].astype("string")
+        return df
 
     return cached(f"lahman_{table}", fetch, refresh)
 

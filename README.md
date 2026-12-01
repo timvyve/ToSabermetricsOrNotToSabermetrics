@@ -7,7 +7,7 @@ The website will let you pick a team or position and compare players within a se
 
 | Source | What | Seasons |
 |---|---|---|
-| [Lahman database](https://sabr.org/lahman-database/) | Batting, pitching, fielding, positions, teams, awards, All-Star games, salaries, Hall of Fame | 1871 on |
+| [Lahman database](https://sabr.org/lahman-database/) (2025 release, read from the [Lahman R package](https://github.com/cdalzell/Lahman) copy because SABR only offers a Box click-through download) | Batting, pitching, fielding, positions, teams, awards, All-Star games, salaries, Hall of Fame | 1871 on |
 | [Chadwick Bureau register](https://github.com/chadwickbureau/register) | Player id map across Lahman/BRef, FanGraphs, MLBAM and Retrosheet | all |
 | [FanGraphs](https://www.fangraphs.com) leaderboards | Every player-season with fWAR, wOBA, wRC+, FIP, plate discipline and more | 1871 on |
 | [Baseball-Reference](https://www.baseball-reference.com) WAR files | bWAR and its components per player-season | 1871 on |

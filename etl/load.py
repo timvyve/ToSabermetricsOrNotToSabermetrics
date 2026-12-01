@@ -6,6 +6,7 @@ Curated views for the website live in `public` (see sql/views.sql).
 """
 from __future__ import annotations
 
+import io
 import re
 from pathlib import Path
 
@@ -49,13 +50,49 @@ def normalize_columns(df: pd.DataFrame) -> pd.DataFrame:
     return out
 
 
+def numeric_text_to_numbers(df: pd.DataFrame) -> pd.DataFrame:
+    """Text columns whose every value is a number become numeric columns.
+
+    Some sources (R factors, CSVs with blanks, the Parquet cache) hand us
+    numbers as text, and SUM() in the views needs real numbers.
+    """
+    out = df.copy()
+    for col in out.columns:
+        if out[col].dtype == object or pd.api.types.is_string_dtype(out[col]):
+            values = out[col].dropna()
+            values = values[values.astype(str).str.strip() != ""]
+            if not len(values):
+                continue
+            nums = pd.to_numeric(values, errors="coerce")
+            if nums.notna().all():
+                out[col] = pd.to_numeric(out[col].replace(r"^\s*$", None, regex=True), errors="coerce")
+    return out
+
+
 def write_table(eng: Engine, name: str, df: pd.DataFrame, schema: str = "raw") -> int:
-    df = normalize_columns(df)
+    """Replace schema.name with df. Creates the table from the DataFrame's types,
+    then bulk-loads rows with COPY (multi-row INSERTs hit Postgres' 65,535
+    parameter limit on wide tables)."""
+    df = numeric_text_to_numbers(normalize_columns(df))
     with eng.begin() as conn:
         conn.execute(text(f"CREATE SCHEMA IF NOT EXISTS {schema}"))
         conn.execute(text(f'DROP TABLE IF EXISTS {schema}."{name}" CASCADE'))
-    df.to_sql(name, eng, schema=schema, if_exists="replace", index=False,
-              chunksize=5000, method="multi")
+    df.head(0).to_sql(name, eng, schema=schema, if_exists="replace", index=False)
+
+    buf = io.StringIO()
+    df.to_csv(buf, index=False, header=False, na_rep="\\N")
+    buf.seek(0)
+    cols = ", ".join(f'"{c}"' for c in df.columns)
+    raw = eng.raw_connection()
+    try:
+        with raw.cursor() as cur:
+            with cur.copy(f'COPY {schema}."{name}" ({cols}) FROM STDIN '
+                          "WITH (FORMAT csv, NULL '\\N')") as copy:
+                while chunk := buf.read(1 << 20):
+                    copy.write(chunk)
+        raw.commit()
+    finally:
+        raw.close()
     return len(df)
 
 
