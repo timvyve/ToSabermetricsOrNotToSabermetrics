@@ -1,0 +1,7 @@
+pybaseball>=2.2.7
+pandas>=2.2
+pyarrow>=15
+requests>=2.31
+SQLAlchemy>=2.0
+psycopg[binary]>=3.1
+python-dotenv>=1.0
